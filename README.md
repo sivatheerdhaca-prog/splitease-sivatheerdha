@@ -1,16 +1,72 @@
-# React + Vite
 
-This template provides a minimal setup to get React working in Vite with HMR and some ESLint rules.
+# SplitEasy 💜
 
-Currently, two official plugins are available:
+### Share expenses, not headaches!
 
-- [@vitejs/plugin-react](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react) uses [Oxc](https://oxc.rs)
-- [@vitejs/plugin-react-swc](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react-swc) uses [SWC](https://swc.rs/)
+SplitEasy is a simple expense-sharing application built using React. It helps friends and roommates manage shared expenses, calculate individual balances, and settle payments easily.
 
-## React Compiler
+## Features
 
-The React Compiler is not enabled on this template because of its impact on dev & build performances. To add it, see [this documentation](https://react.dev/learn/react-compiler/installation).
+- Create expense groups
+- Add 2–6 group members
+- Add shared expenses
+- Edit and delete expenses
+- Calculate total group spending
+- Calculate equal expense shares
+- View individual balances
+- Get automatic settlement suggestions
+- Save data using browser localStorage
+- Responsive user interface
 
-## Expanding the ESLint configuration
+## Technologies Used
 
-If you are developing a production application, we recommend using TypeScript with type-aware lint rules enabled. Check out the [TS template](https://github.com/vitejs/vite/tree/main/packages/create-vite/template-react-ts) for information on how to integrate TypeScript and [`typescript-eslint`](https://typescript-eslint.io) in your project.
+- React.js
+- JavaScript
+- HTML5
+- CSS3
+- Vite
+- Browser localStorage
+
+## Installation and Setup
+
+1. Clone the repository:
+
+   ```bash
+   git clone https://github.com/sivatheerdhaca-prog/splitease-sivatheerdha.git
+   ```
+
+2. Navigate to the project folder:
+
+   ```bash
+   cd spliteasy
+   ```
+
+3. Install dependencies:
+
+   ```bash
+   npm install
+   ```
+
+4. Start the development server:
+
+   ```bash
+   npm run dev
+   ```
+
+5. Open the localhost URL shown in your terminal.
+
+## Production Build
+
+```bash
+npm run build
+```
+
+## Developer
+
+**Siva Theerdha C.A.**
+
+GitHub: https://github.com/sivatheerdhaca-prog
+
+## Project
+
+SplitEasy – CodGen MERN Internship Project
