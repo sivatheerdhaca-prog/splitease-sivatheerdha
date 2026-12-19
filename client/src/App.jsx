@@ -1,595 +1,872 @@
 
-import { useState, useEffect } from 'react'
-import './App.css'
-
-const API_URL = 'http://localhost:5000/api'
+import { useState, useEffect } from 'react';
+import { apiRequest } from './api';
+import './App.css';
 
 function App() {
-  // Save group details locally.
-  const [savedData] = useState(() => {
-    try {
-      return JSON.parse(localStorage.getItem('spliteasyData')) || {}
-    } catch {
-      return {}
-    }
-  })
+    const [user, setUser] = useState(null);
+    const [loading, setLoading] = useState(true);
+    const [isRegister, setIsRegister] = useState(false);
+    const [error, setError] = useState('');
 
-  // Group states
-  const [groupName, setGroupName] = useState(savedData.groupName || '')
-  const [memberName, setMemberName] = useState('')
-  const [members, setMembers] = useState([])
-  const [groupCreated, setGroupCreated] = useState(
-    savedData.groupCreated ?? false
-  )
+    // Authentication states
+    const [name, setName] = useState('');
+    const [email, setEmail] = useState('');
+    const [password, setPassword] = useState('');
 
-  // Expense states
-  const [description, setDescription] = useState('')
-  const [amount, setAmount] = useState('')
-  const [paidBy, setPaidBy] = useState('')
-  const [expenses, setExpenses] = useState([])
-  const [editingExpenseId, setEditingExpenseId] = useState(null)
+    // Group states
+    const [groups, setGroups] = useState([]);
+    const [selectedGroup, setSelectedGroup] = useState(null);
+    const [groupName, setGroupName] = useState('');
+    const [memberNames, setMemberNames] = useState('');
 
-  // Loading and error states
-  const [loading, setLoading] = useState(true)
-  const [error, setError] = useState('')
+    // Expense states
+    const [expenses, setExpenses] = useState([]);
+    const [description, setDescription] = useState('');
+    const [amount, setAmount] = useState('');
+    const [paidBy, setPaidBy] = useState('');
+    const [editingExpenseId, setEditingExpenseId] = useState(null);
 
-  // Load people and expenses from MongoDB.
-  useEffect(() => {
-    async function loadData() {
-      try {
-        const [peopleResponse, expensesResponse] = await Promise.all([
-          fetch(`${API_URL}/people`),
-          fetch(`${API_URL}/expenses`)
-        ])
+    // Check existing login
+    useEffect(() => {
+        async function checkLogin() {
+            const token = localStorage.getItem('spliteasyToken');
 
-        const peopleData = await peopleResponse.json()
-        const expensesData = await expensesResponse.json()
+            if (!token) {
+                setLoading(false);
+                return;
+            }
 
-        if (!peopleResponse.ok) {
-          throw new Error(peopleData.message || 'Could not load people')
+            try {
+                const data = await apiRequest('/auth/me');
+                setUser(data.user || data);
+            } catch {
+                localStorage.removeItem('spliteasyToken');
+            } finally {
+                setLoading(false);
+            }
         }
 
-        if (!expensesResponse.ok) {
-          throw new Error(expensesData.message || 'Could not load expenses')
+        checkLogin();
+    }, []);
+
+    // Load groups after login
+    useEffect(() => {
+        if (user) {
+            loadGroups();
+        }
+    }, [user]);
+
+    async function loadGroups() {
+        try {
+            const data = await apiRequest('/groups');
+            setGroups(data);
+        } catch (error) {
+            setError(error.message);
+        }
+    }
+
+    // Register or login
+    async function handleSubmit(e) {
+        e.preventDefault();
+        setError('');
+
+        try {
+            const endpoint = isRegister
+                ? '/auth/register'
+                : '/auth/login';
+
+            const body = isRegister
+                ? { name, email, password }
+                : { email, password };
+
+            const data = await apiRequest(endpoint, {
+                method: 'POST',
+                auth: false,
+                body: JSON.stringify(body)
+            });
+
+            localStorage.setItem('spliteasyToken', data.token);
+            setUser(data.user);
+
+            setName('');
+            setEmail('');
+            setPassword('');
+        } catch (error) {
+            setError(error.message);
+        }
+    }
+
+    // Logout
+    function handleLogout() {
+        localStorage.removeItem('spliteasyToken');
+        setUser(null);
+        setGroups([]);
+        setSelectedGroup(null);
+        setExpenses([]);
+        setError('');
+    }
+
+    // Create group
+    async function createGroup(e) {
+        e.preventDefault();
+        setError('');
+
+        const members = memberNames
+            .split(',')
+            .map(member => member.trim())
+            .filter(Boolean);
+
+        if (!groupName.trim()) {
+            setError('Please enter a group name');
+            return;
         }
 
-        setMembers(peopleData)
-        setExpenses(expensesData)
-
-        if (peopleData.length === 0) {
-          setGroupCreated(false)
+        if (members.length < 2 || members.length > 6) {
+            setError('A group must have 2 to 6 members');
+            return;
         }
-      } catch (error) {
-        setError(error.message || 'Could not connect to server')
-      } finally {
-        setLoading(false)
-      }
-    }
 
-    loadData()
-  }, [])
+        try {
+            const data = await apiRequest('/groups', {
+                method: 'POST',
+                body: JSON.stringify({
+                    name: groupName.trim(),
+                    members
+                })
+            });
 
-  // Save group details locally.
-  useEffect(() => {
-    localStorage.setItem(
-      'spliteasyData',
-      JSON.stringify({ groupName, groupCreated })
-    )
-  }, [groupName, groupCreated])
+            setGroups(previousGroups => [
+                data.group,
+                ...previousGroups
+            ]);
 
-  // Calculate total expenses.
-  const totalSpent = expenses.reduce(
-    (total, expense) => total + Number(expense.amount),
-    0
-  )
-
-  // Calculate equal share.
-  const equalShare =
-    members.length > 0 ? totalSpent / members.length : 0
-
-  // Calculate individual balance.
-  function getBalance(member) {
-    const paid = expenses
-      .filter((expense) => expense.paidBy === member.name)
-      .reduce((total, expense) => total + Number(expense.amount), 0)
-
-    return paid - equalShare
-  }
-
-  // Calculate settlement suggestions.
-  function getSettlements() {
-    const debtors = members
-      .map((member) => ({
-        name: member.name,
-        amount: Math.round(-getBalance(member) * 100)
-      }))
-      .filter((person) => person.amount > 0)
-
-    const creditors = members
-      .map((member) => ({
-        name: member.name,
-        amount: Math.round(getBalance(member) * 100)
-      }))
-      .filter((person) => person.amount > 0)
-
-    const settlements = []
-    let i = 0
-    let j = 0
-
-    while (i < debtors.length && j < creditors.length) {
-      const amount = Math.min(
-        debtors[i].amount,
-        creditors[j].amount
-      )
-
-      settlements.push({
-        from: debtors[i].name,
-        to: creditors[j].name,
-        amount: amount / 100
-      })
-
-      debtors[i].amount -= amount
-      creditors[j].amount -= amount
-
-      if (debtors[i].amount === 0) i++
-      if (creditors[j].amount === 0) j++
-    }
-
-    return settlements
-  }
-
-  // Add a member through the backend API.
-  async function addMember() {
-    if (memberName.trim() === '') {
-      alert('Please enter a member name')
-      return
-    }
-
-    if (members.length >= 6) {
-      alert('Maximum 6 members allowed')
-      return
-    }
-
-    try {
-      setError('')
-
-      const response = await fetch(`${API_URL}/people`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ name: memberName.trim() })
-      })
-
-      const data = await response.json()
-
-      if (!response.ok) {
-        throw new Error(data.message || 'Could not add member')
-      }
-
-      setMembers([...members, data])
-      setMemberName('')
-    } catch (error) {
-      setError(error.message)
-    }
-  }
-
-  // Delete a member and their expenses.
-  async function deleteMember(member) {
-    const confirmed = window.confirm(
-      `Remove ${member.name}? All expenses paid by this member will also be deleted.`
-    )
-
-    if (!confirmed) return
-
-    try {
-      setError('')
-
-      const response = await fetch(
-        `${API_URL}/people/${member._id}`,
-        { method: 'DELETE' }
-      )
-
-      const data = await response.json()
-
-      if (!response.ok) {
-        throw new Error(data.message || 'Could not delete member')
-      }
-
-      setMembers(members.filter((person) => person._id !== member._id))
-
-      // The backend also deletes this member's expenses.
-      setExpenses(
-        expenses.filter((expense) => expense.paidBy !== member.name)
-      )
-
-      if (paidBy === member.name) {
-        setPaidBy('')
-      }
-
-      if (editingExpenseId !== null) {
-        const editedExpense = expenses.find(
-          (expense) => expense._id === editingExpenseId
-        )
-
-        if (editedExpense?.paidBy === member.name) {
-          setEditingExpenseId(null)
-          setDescription('')
-          setAmount('')
-          setPaidBy('')
+            setGroupName('');
+            setMemberNames('');
+            setError('');
+        } catch (error) {
+            setError(error.message);
         }
-      }
-
-      if (members.length - 1 < 2) {
-        setGroupCreated(false)
-      }
-
-      alert(data.message)
-    } catch (error) {
-      setError(error.message)
-    }
-  }
-
-  // Create group.
-  function createGroup() {
-    if (groupName.trim() === '') {
-      alert('Please enter a group name')
-      return
     }
 
-    if (members.length < 2) {
-      alert('Please add at least 2 members')
-      return
-    }
+    // Open group and load expenses
+    async function openGroup(group) {
+        setError('');
 
-    setGroupName(groupName.trim())
-    setGroupCreated(true)
-    alert('Group created successfully!')
-  }
+        try {
+            const data = await apiRequest(
+                `/groups/${group._id}/expenses`
+            );
 
-  // Add or update an expense.
-  async function addExpense() {
-    if (description.trim() === '') {
-      alert('Please enter an expense description')
-      return
-    }
-
-    if (
-      amount === '' ||
-      !Number.isFinite(Number(amount)) ||
-      Number(amount) <= 0
-    ) {
-      alert('Please enter a valid amount')
-      return
-    }
-
-    if (paidBy === '') {
-      alert('Please select who paid')
-      return
-    }
-
-    const expenseData = {
-      description: description.trim(),
-      amount: Number(amount),
-      paidBy
-    }
-
-    try {
-      setError('')
-
-      const isEditing = editingExpenseId !== null
-
-      const response = await fetch(
-        isEditing
-          ? `${API_URL}/expenses/${editingExpenseId}`
-          : `${API_URL}/expenses`,
-        {
-          method: isEditing ? 'PUT' : 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify(expenseData)
+            setSelectedGroup(group);
+            setExpenses(data);
+            resetExpenseForm();
+        } catch (error) {
+            setError(error.message);
         }
-      )
-
-      const data = await response.json()
-
-      if (!response.ok) {
-        throw new Error(data.message || 'Could not save expense')
-      }
-
-      if (isEditing) {
-        setExpenses(
-          expenses.map((expense) =>
-            expense._id === editingExpenseId ? data : expense
-          )
-        )
-      } else {
-        setExpenses([data, ...expenses])
-      }
-
-      setDescription('')
-      setAmount('')
-      setPaidBy('')
-      setEditingExpenseId(null)
-    } catch (error) {
-      setError(error.message)
     }
-  }
 
-  // Edit an expense.
-  function editExpense(expense) {
-    setDescription(expense.description)
-    setAmount(String(expense.amount))
-    setPaidBy(expense.paidBy)
-    setEditingExpenseId(expense._id)
-  }
-
-  // Delete an expense.
-  async function deleteExpense(id) {
-    try {
-      setError('')
-
-      const response = await fetch(`${API_URL}/expenses/${id}`, {
-        method: 'DELETE'
-      })
-
-      const data = await response.json()
-
-      if (!response.ok) {
-        throw new Error(data.message || 'Could not delete expense')
-      }
-
-      setExpenses(expenses.filter((expense) => expense._id !== id))
-
-      if (editingExpenseId === id) {
-        setEditingExpenseId(null)
-        setDescription('')
-        setAmount('')
-        setPaidBy('')
-      }
-    } catch (error) {
-      setError(error.message)
+    // Return to groups dashboard
+    function backToGroups() {
+        setSelectedGroup(null);
+        setExpenses([]);
+        resetExpenseForm();
+        setError('');
     }
-  }
 
-  // Loading screen.
-  if (loading) {
-    return (
-      <div className="app">
-        <header className="navbar">
-          <h2 className="logo">SplitEasy</h2>
-          <p>Share expenses, not headaches!</p>
-        </header>
+    // Delete group
+    async function deleteGroup(group) {
+        if (!window.confirm(
+            `Delete "${group.name}" and all its expenses?`
+        )) {
+            return;
+        }
 
-        <main className="main-content">
-          <p>Loading your group and expenses...</p>
-        </main>
-      </div>
-    )
-  }
+        try {
+            await apiRequest(`/groups/${group._id}`, {
+                method: 'DELETE'
+            });
 
-  return (
-    <div className="app">
-      <header className="navbar">
-        <h2 className="logo">SplitEasy</h2>
-        <p>Share expenses, not headaches!</p>
-      </header>
+            setGroups(previousGroups =>
+                previousGroups.filter(
+                    item => item._id !== group._id
+                )
+            );
 
-      <main className="main-content">
-        <h1>{groupCreated ? groupName : 'Create Your Group'}</h1>
-        <p>Add your group name and members to get started.</p>
+            setError('');
+        } catch (error) {
+            setError(error.message);
+        }
+    }
 
-        {error && (
-          <p className="error-message" role="alert">
-            {error}
-          </p>
-        )}
+    // Reset expense form
+    function resetExpenseForm() {
+        setDescription('');
+        setAmount('');
+        setPaidBy('');
+        setEditingExpenseId(null);
+    }
 
-        {/* Group Form */}
-        <div className="group-form">
-          <label>Group Name</label>
+    // Add or update expense
+    async function saveExpense(e) {
+        e.preventDefault();
+        setError('');
 
-          <input
-            type="text"
-            placeholder="Example: Hostel Roommates"
-            value={groupName}
-            onChange={(e) => setGroupName(e.target.value)}
-            disabled={groupCreated}
-          />
+        if (
+            !description.trim() ||
+            !amount ||
+            Number(amount) <= 0 ||
+            !paidBy
+        ) {
+            setError('Please enter valid expense details');
+            return;
+        }
 
-          <label>Add Members (2–6 people)</label>
+        const expenseData = {
+            description: description.trim(),
+            amount: Number(amount),
+            paidBy
+        };
 
-          {!groupCreated && (
-            <div className="member-input">
-              <input
-                type="text"
-                placeholder="Enter member name"
-                value={memberName}
-                onChange={(e) => setMemberName(e.target.value)}
-              />
+        try {
+            const isEditing = editingExpenseId !== null;
 
-              <button onClick={addMember}>Add</button>
+            const path = isEditing
+                ? `/groups/${selectedGroup._id}/expenses/${editingExpenseId}`
+                : `/groups/${selectedGroup._id}/expenses`;
+
+            const data = await apiRequest(path, {
+                method: isEditing ? 'PUT' : 'POST',
+                body: JSON.stringify(expenseData)
+            });
+
+            if (isEditing) {
+                setExpenses(previousExpenses =>
+                    previousExpenses.map(expense =>
+                        expense._id === editingExpenseId
+                            ? data.expense
+                            : expense
+                    )
+                );
+            } else {
+                setExpenses(previousExpenses => [
+                    data.expense,
+                    ...previousExpenses
+                ]);
+            }
+
+            resetExpenseForm();
+        } catch (error) {
+            setError(error.message);
+        }
+    }
+
+    // Edit expense
+    function editExpense(expense) {
+        setDescription(expense.description);
+        setAmount(String(expense.amount));
+        setPaidBy(expense.paidBy);
+        setEditingExpenseId(expense._id);
+
+        window.scrollTo({
+            top: 0,
+            behavior: 'smooth'
+        });
+    }
+
+    // Delete expense
+    async function deleteExpense(id) {
+        if (!window.confirm('Delete this expense?')) {
+            return;
+        }
+
+        try {
+            await apiRequest(
+                `/groups/${selectedGroup._id}/expenses/${id}`,
+                { method: 'DELETE' }
+            );
+
+            setExpenses(previousExpenses =>
+                previousExpenses.filter(
+                    expense => expense._id !== id
+                )
+            );
+
+            if (editingExpenseId === id) {
+                resetExpenseForm();
+            }
+        } catch (error) {
+            setError(error.message);
+        }
+    }
+
+    // Calculate total spending
+    const totalSpent = expenses.reduce(
+        (total, expense) =>
+            total + Number(expense.amount),
+        0
+    );
+
+    // Calculate equal share
+    const equalShare = selectedGroup
+        ? totalSpent / selectedGroup.members.length
+        : 0;
+
+    // Calculate individual balance
+    function getBalance(member) {
+        const paid = expenses
+            .filter(expense => expense.paidBy === member)
+            .reduce(
+                (total, expense) =>
+                    total + Number(expense.amount),
+                0
+            );
+
+        return paid - equalShare;
+    }
+
+    // Calculate settlement suggestions
+    function getSettlements() {
+        if (!selectedGroup) {
+            return [];
+        }
+
+        const debtors = selectedGroup.members
+            .map(member => ({
+                name: member,
+                amount: Math.round(-getBalance(member) * 100)
+            }))
+            .filter(person => person.amount > 0);
+
+        const creditors = selectedGroup.members
+            .map(member => ({
+                name: member,
+                amount: Math.round(getBalance(member) * 100)
+            }))
+            .filter(person => person.amount > 0);
+
+        const settlements = [];
+
+        let i = 0;
+        let j = 0;
+
+        while (
+            i < debtors.length &&
+            j < creditors.length
+        ) {
+            const settlementAmount = Math.min(
+                debtors[i].amount,
+                creditors[j].amount
+            );
+
+            settlements.push({
+                from: debtors[i].name,
+                to: creditors[j].name,
+                amount: settlementAmount / 100
+            });
+
+            debtors[i].amount -= settlementAmount;
+            creditors[j].amount -= settlementAmount;
+
+            if (debtors[i].amount === 0) {
+                i++;
+            }
+
+            if (creditors[j].amount === 0) {
+                j++;
+            }
+        }
+
+        return settlements;
+    }
+
+    // Loading screen
+    if (loading) {
+        return (
+            <div className="app">
+                <main className="main-content">
+                    <h2>Loading SplitEasy...</h2>
+                </main>
             </div>
-          )}
+        );
+    }
 
-          <ul className="member-list">
-            {members.map((member) => (
-              <li key={member._id}>
-                <span>{member.name}</span>
+    // Authentication screen
+    if (!user) {
+        return (
+            <div className="app">
+                <header className="navbar">
+                    <h2 className="logo">SplitEasy</h2>
+
+                    <p className="tagline">
+                        Share expenses, not headaches!
+                    </p>
+                </header>
+
+                <main className="main-content">
+                    <h1>
+                        {isRegister
+                            ? 'Create Account'
+                            : 'Welcome Back!'}
+                    </h1>
+
+                    <p>
+                        {isRegister
+                            ? 'Register to start sharing expenses.'
+                            : 'Login to manage your groups.'}
+                    </p>
+
+                    {error && (
+                        <p className="error-message" role="alert">
+                            {error}
+                        </p>
+                    )}
+
+                    <form
+                        className="group-form"
+                        onSubmit={handleSubmit}
+                    >
+                        <h2>
+                            {isRegister
+                                ? 'Register'
+                                : 'Login'}
+                        </h2>
+
+                        {isRegister && (
+                            <>
+                                <label>Full Name</label>
+
+                                <input
+                                    type="text"
+                                    value={name}
+                                    onChange={e =>
+                                        setName(e.target.value)
+                                    }
+                                    placeholder="Your name"
+                                    required
+                                />
+                            </>
+                        )}
+
+                        <label>Email</label>
+
+                        <input
+                            type="email"
+                            value={email}
+                            onChange={e =>
+                                setEmail(e.target.value)
+                            }
+                            placeholder="Email address"
+                            required
+                        />
+
+                        <label>Password</label>
+
+                        <input
+                            type="password"
+                            value={password}
+                            onChange={e =>
+                                setPassword(e.target.value)
+                            }
+                            placeholder="Password"
+                            minLength={6}
+                            required
+                        />
+
+                        <button
+                            className="start-btn"
+                            type="submit"
+                        >
+                            {isRegister ? 'Register' : 'Login'}
+                        </button>
+                    </form>
+
+                    <button
+                        className="auth-toggle"
+                        onClick={() => {
+                            setIsRegister(!isRegister);
+                            setError('');
+                        }}
+                    >
+                        {isRegister
+                            ? 'Already registered? Login'
+                            : "Don't have an account? Register"}
+                    </button>
+                </main>
+            </div>
+        );
+    }
+
+    // Main application dashboard
+    return (
+        <div className="app">
+            <header className="navbar">
+                <h2 className="logo">SplitEasy</h2>
+
+                <p className="tagline">
+                    Share expenses, not headaches!
+                </p>
+
+                <p className="welcome-text">
+                    Welcome, {user.name}!
+                </p>
 
                 <button
-                  className="delete-btn"
-                  onClick={() => deleteMember(member)}
+                    className="logout-btn"
+                    onClick={handleLogout}
                 >
-                  Remove
+                    Logout
                 </button>
-              </li>
-            ))}
-          </ul>
+            </header>
 
-          <p className="member-count">
-            Members added: {members.length}/6
-          </p>
-
-          {!groupCreated && (
-            <button className="start-btn" onClick={createGroup}>
-              Create Group
-            </button>
-          )}
-        </div>
-
-        {/* Expense Section */}
-        {groupCreated && (
-          <section className="expense-section">
-            <h2>Add an Expense</h2>
-
-            <div className="expense-form">
-              <label>Expense Description</label>
-
-              <input
-                type="text"
-                placeholder="Example: Groceries"
-                value={description}
-                onChange={(e) => setDescription(e.target.value)}
-              />
-
-              <label>Amount (₹)</label>
-
-              <input
-                type="number"
-                placeholder="Enter amount"
-                min="0"
-                value={amount}
-                onChange={(e) => setAmount(e.target.value)}
-              />
-
-              <label>Who Paid?</label>
-
-              <select
-                value={paidBy}
-                onChange={(e) => setPaidBy(e.target.value)}
-              >
-                <option value="">Select a member</option>
-
-                {members.map((member) => (
-                  <option key={member._id} value={member.name}>
-                    {member.name}
-                  </option>
-                ))}
-              </select>
-
-              <button className="start-btn" onClick={addExpense}>
-                {editingExpenseId !== null
-                  ? 'Update Expense'
-                  : 'Add Expense'}
-              </button>
-            </div>
-
-            {/* Expense History */}
-            <h2>Expense History</h2>
-
-            {expenses.length === 0 ? (
-              <p>No expenses added yet.</p>
-            ) : (
-              <div className="expense-list">
-                {expenses.map((expense) => (
-                  <div className="expense-item" key={expense._id}>
-                    <div>
-                      <h3>{expense.description}</h3>
-                      <p>Paid by: {expense.paidBy}</p>
-                      <p>
-                        Date: {new Date(expense.date).toLocaleDateString()}
-                      </p>
-                    </div>
-
-                    <div>
-                      <strong>
-                        ₹{Number(expense.amount).toFixed(2)}
-                      </strong>
-
-                      <div className="expense-actions">
-                        <button
-                          className="edit-btn"
-                          onClick={() => editExpense(expense)}
-                        >
-                          Edit
-                        </button>
-
-                        <button
-                          className="delete-btn"
-                          onClick={() => deleteExpense(expense._id)}
-                        >
-                          Delete
-                        </button>
-                      </div>
-                    </div>
-                  </div>
-                ))}
-              </div>
-            )}
-
-            {/* Expense Summary */}
-            <div className="summary-section">
-              <h2>Expense Summary</h2>
-
-              <div className="summary-cards">
-                <div className="summary-card">
-                  <h3>Total Spending</h3>
-                  <p>₹{totalSpent.toFixed(2)}</p>
-                </div>
-
-                <div className="summary-card">
-                  <h3>Equal Share</h3>
-                  <p>₹{equalShare.toFixed(2)}</p>
-                </div>
-              </div>
-
-              {/* Individual Balances */}
-              <h3>Individual Balances</h3>
-
-              <div className="balance-list">
-                {members.map((member) => {
-                  const balance = getBalance(member)
-
-                  return (
-                    <div className="balance-item" key={member._id}>
-                      <strong>{member.name}</strong>
-
-                      <span>
-                        {balance > 0
-                          ? `Should receive ₹${balance.toFixed(2)}`
-                          : balance < 0
-                          ? `Owes ₹${Math.abs(balance).toFixed(2)}`
-                          : 'Settled'}
-                      </span>
-                    </div>
-                  )
-                })}
-              </div>
-
-              {/* Settlement Suggestions */}
-              <div className="settlement-section">
-                <h3>Settlement Suggestions</h3>
-
-                {getSettlements().length === 0 ? (
-                  <p>Everyone is settled!</p>
-                ) : (
-                  getSettlements().map((settlement, index) => (
-                    <div className="settlement-item" key={index}>
-                      <strong>{settlement.from}</strong>
-                      <span> pays </span>
-                      <strong>{settlement.to}</strong>
-
-                      <span>
-                        ₹{settlement.amount.toFixed(2)}
-                      </span>
-                    </div>
-                  ))
+            <main className="main-content">
+                {error && (
+                    <p className="error-message" role="alert">
+                        {error}
+                    </p>
                 )}
-              </div>
-            </div>
-          </section>
-        )}
-      </main>
-    </div>
-  )
+
+                {!selectedGroup ? (
+                    <>
+                        <h1>Your Groups</h1>
+
+                        <p>
+                            Create a group or open an existing one.
+                        </p>
+
+                        {/* Group creation form */}
+                        <form
+                            className="group-form"
+                            onSubmit={createGroup}
+                        >
+                            <h2>Create New Group</h2>
+
+                            <label>Group Name</label>
+
+                            <input
+                                value={groupName}
+                                onChange={e =>
+                                    setGroupName(e.target.value)
+                                }
+                                placeholder="Example: Goa Trip"
+                                required
+                            />
+
+                            <label>Members (2–6 people)</label>
+
+                            <input
+                                value={memberNames}
+                                onChange={e =>
+                                    setMemberNames(e.target.value)
+                                }
+                                placeholder="Siva, Athira, Aman"
+                                required
+                            />
+
+                            <p>
+                                Enter names separated by commas.
+                            </p>
+
+                            <button
+                                className="start-btn"
+                                type="submit"
+                            >
+                                Create Group
+                            </button>
+                        </form>
+
+                        {/* Existing groups */}
+                        <h2>Your Groups</h2>
+
+                        {groups.length === 0 ? (
+                            <p>
+                                No groups yet. Create your first group!
+                            </p>
+                        ) : (
+                            <div className="expense-list">
+                                {groups.map(group => (
+                                    <div
+                                        className="expense-item group-card"
+                                        key={group._id}
+                                    >
+                                        <div className="group-info">
+                                            <h3>{group.name}</h3>
+
+                                            <p>
+                                                {group.members.length} members
+                                            </p>
+
+                                            <p>
+                                                {group.members.join(', ')}
+                                            </p>
+                                        </div>
+
+                                        <div className="expense-actions">
+                                            <button
+                                                className="secondary-btn"
+                                                onClick={() =>
+                                                    openGroup(group)
+                                                }
+                                            >
+                                                Open
+                                            </button>
+
+                                            <button
+                                                className="delete-btn"
+                                                onClick={() =>
+                                                    deleteGroup(group)
+                                                }
+                                            >
+                                                Delete
+                                            </button>
+                                        </div>
+                                    </div>
+                                ))}
+                            </div>
+                        )}
+                    </>
+                ) : (
+                    <>
+                        {/* Group details */}
+                        <button
+                            className="secondary-btn back-btn"
+                            onClick={backToGroups}
+                        >
+                            ← Back to Groups
+                        </button>
+
+                        <h1>{selectedGroup.name}</h1>
+
+                        <p>
+                            Members: {selectedGroup.members.join(', ')}
+                        </p>
+
+                        <section className="expense-section">
+                            {/* Add or edit expense */}
+                            <h2>
+                                {editingExpenseId
+                                    ? 'Edit Expense'
+                                    : 'Add an Expense'}
+                            </h2>
+
+                            <form
+                                className="expense-form"
+                                onSubmit={saveExpense}
+                            >
+                                <label>Description</label>
+
+                                <input
+                                    value={description}
+                                    onChange={e =>
+                                        setDescription(e.target.value)
+                                    }
+                                    placeholder="Example: Groceries"
+                                    required
+                                />
+
+                                <label>Amount (₹)</label>
+
+                                <input
+                                    type="number"
+                                    min="0.01"
+                                    step="0.01"
+                                    value={amount}
+                                    onChange={e =>
+                                        setAmount(e.target.value)
+                                    }
+                                    placeholder="Enter amount"
+                                    required
+                                />
+
+                                <label>Who Paid?</label>
+
+                                <select
+                                    value={paidBy}
+                                    onChange={e =>
+                                        setPaidBy(e.target.value)
+                                    }
+                                    required
+                                >
+                                    <option value="">
+                                        Select a member
+                                    </option>
+
+                                    {selectedGroup.members.map(member => (
+                                        <option
+                                            key={member}
+                                            value={member}
+                                        >
+                                            {member}
+                                        </option>
+                                    ))}
+                                </select>
+
+                                <button
+                                    className="start-btn"
+                                    type="submit"
+                                >
+                                    {editingExpenseId
+                                        ? 'Update Expense'
+                                        : 'Add Expense'}
+                                </button>
+
+                                {editingExpenseId && (
+                                    <button
+                                        className="secondary-btn cancel-btn"
+                                        type="button"
+                                        onClick={resetExpenseForm}
+                                    >
+                                        Cancel Editing
+                                    </button>
+                                )}
+                            </form>
+
+                            {/* Expense history */}
+                            <h2>Expense History</h2>
+
+                            {expenses.length === 0 ? (
+                                <p>No expenses added yet.</p>
+                            ) : (
+                                <div className="expense-list">
+                                    {expenses.map(expense => (
+                                        <div
+                                            className="expense-item"
+                                            key={expense._id}
+                                        >
+                                            <div>
+                                                <h3>
+                                                    {expense.description}
+                                                </h3>
+
+                                                <p>
+                                                    Paid by: {expense.paidBy}
+                                                </p>
+
+                                                <p>
+                                                    Date: {new Date(
+                                                        expense.date
+                                                    ).toLocaleDateString()}
+                                                </p>
+                                            </div>
+
+                                            <div className="expense-details">
+                                                <strong>
+                                                    ₹{Number(
+                                                        expense.amount
+                                                    ).toFixed(2)}
+                                                </strong>
+
+                                                <div className="expense-actions">
+                                                    <button
+                                                        className="edit-btn"
+                                                        onClick={() =>
+                                                            editExpense(expense)
+                                                        }
+                                                    >
+                                                        Edit
+                                                    </button>
+
+                                                    <button
+                                                        className="delete-btn"
+                                                        onClick={() =>
+                                                            deleteExpense(
+                                                                expense._id
+                                                            )
+                                                        }
+                                                    >
+                                                        Delete
+                                                    </button>
+                                                </div>
+                                            </div>
+                                        </div>
+                                    ))}
+                                </div>
+                            )}
+
+                            {/* Expense summary */}
+                            <div className="summary-section">
+                                <h2>Expense Summary</h2>
+
+                                <div className="summary-cards">
+                                    <div className="summary-card">
+                                        <h3>Total Spending</h3>
+                                        <p>
+                                            ₹{totalSpent.toFixed(2)}
+                                        </p>
+                                    </div>
+
+                                    <div className="summary-card">
+                                        <h3>Equal Share</h3>
+                                        <p>
+                                            ₹{equalShare.toFixed(2)}
+                                        </p>
+                                    </div>
+                                </div>
+
+                                {/* Individual balances */}
+                                <h3>Individual Balances</h3>
+
+                                <div className="balance-list">
+                                    {selectedGroup.members.map(member => {
+                                        const balance = getBalance(member);
+
+                                        return (
+                                            <div
+                                                className="balance-item"
+                                                key={member}
+                                            >
+                                                <strong>{member}</strong>
+
+                                                <span>
+                                                    {balance > 0
+                                                        ? `Should receive ₹${balance.toFixed(2)}`
+                                                        : balance < 0
+                                                        ? `Owes ₹${Math.abs(balance).toFixed(2)}`
+                                                        : 'Settled'}
+                                                </span>
+                                            </div>
+                                        );
+                                    })}
+                                </div>
+
+                                {/* Settlement suggestions */}
+                                <div className="settlement-section">
+                                    <h3>Settlement Suggestions</h3>
+
+                                    {getSettlements().length === 0 ? (
+                                        <p>Everyone is settled!</p>
+                                    ) : (
+                                        getSettlements().map(
+                                            (item, index) => (
+                                                <div
+                                                    className="settlement-item"
+                                                    key={index}
+                                                >
+                                                    <strong>
+                                                        {item.from}
+                                                    </strong>
+
+                                                    <span> pays </span>
+
+                                                    <strong>
+                                                        {item.to}
+                                                    </strong>
+
+                                                    <span>
+                                                        ₹{item.amount.toFixed(2)}
+                                                    </span>
+                                                </div>
+                                            )
+                                        )
+                                    )}
+                                </div>
+                            </div>
+                        </section>
+                    </>
+                )}
+            </main>
+        </div>
+    );
 }
 
-export default App
+export default App;
