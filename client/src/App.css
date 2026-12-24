@@ -668,3 +668,100 @@ button {
     padding: 8px 14px;
   }
 }
+
+/* ========================================
+   Final Mobile Responsiveness Improvements
+======================================== */
+
+@media (max-width: 480px) {
+
+    .navbar {
+        position: relative;
+        padding: 14px 12px;
+        gap: 10px;
+    }
+
+    .logo {
+        font-size: 25px;
+    }
+
+    .main-content {
+        padding: 28px 12px;
+    }
+
+    .main-content h1 {
+        font-size: 25px;
+    }
+
+    .main-content p {
+        font-size: 14px;
+    }
+
+    .group-form,
+    .expense-section,
+    .summary-section {
+        padding: 16px;
+        border-radius: 12px;
+    }
+
+    .expense-section {
+        margin: 20px auto;
+    }
+
+    .expense-item {
+        padding: 14px;
+        gap: 12px;
+    }
+
+    .expense-actions {
+        width: 100%;
+        gap: 8px;
+    }
+
+    .expense-actions button {
+        flex: 1;
+        min-width: 0;
+        padding: 9px 10px;
+    }
+
+    .summary-card {
+        padding: 17px;
+    }
+
+    .summary-card p {
+        font-size: 22px;
+    }
+
+    .balance-item {
+        gap: 8px;
+        padding: 13px 5px;
+    }
+
+    .settlement-section {
+        padding: 16px;
+    }
+
+    .settlement-item {
+        font-size: 14px;
+        gap: 6px;
+    }
+
+    .settlement-item span:last-child {
+        width: 100%;
+        margin-left: 0;
+        font-size: 16px;
+    }
+
+    .start-btn,
+    .secondary-btn,
+    .logout-btn,
+    .delete-btn,
+    .edit-btn {
+        min-height: 42px;
+    }
+
+    input,
+    select {
+        font-size: 16px;
+    }
+}

@@ -8,7 +8,10 @@ function App() {
     const [loading, setLoading] = useState(true);
     const [isRegister, setIsRegister] = useState(false);
     const [error, setError] = useState('');
-
+    // Loading states
+    const [authLoading, setAuthLoading] = useState(false);
+    const [groupLoading, setGroupLoading] = useState(false);
+    const [expenseLoading, setExpenseLoading] = useState(false);
     // Authentication states
     const [name, setName] = useState('');
     const [email, setEmail] = useState('');
@@ -26,7 +29,9 @@ function App() {
     const [amount, setAmount] = useState('');
     const [paidBy, setPaidBy] = useState('');
     const [editingExpenseId, setEditingExpenseId] = useState(null);
-
+    // Settlement states
+const [settlementData, setSettlementData] = useState(null);
+const [settlementLoading, setSettlementLoading] = useState(false);
     // Check existing login
     useEffect(() => {
         async function checkLogin() {
@@ -67,36 +72,38 @@ function App() {
     }
 
     // Register or login
-    async function handleSubmit(e) {
-        e.preventDefault();
-        setError('');
+async function handleSubmit(e) {
+    e.preventDefault();
+    setError('');
+    setAuthLoading(true);
 
-        try {
-            const endpoint = isRegister
-                ? '/auth/register'
-                : '/auth/login';
+    try {
+        const endpoint = isRegister
+            ? '/auth/register'
+            : '/auth/login';
 
-            const body = isRegister
-                ? { name, email, password }
-                : { email, password };
+        const body = isRegister
+            ? { name, email, password }
+            : { email, password };
 
-            const data = await apiRequest(endpoint, {
-                method: 'POST',
-                auth: false,
-                body: JSON.stringify(body)
-            });
+        const data = await apiRequest(endpoint, {
+            method: 'POST',
+            auth: false,
+            body: JSON.stringify(body)
+        });
 
-            localStorage.setItem('spliteasyToken', data.token);
-            setUser(data.user);
+        localStorage.setItem('spliteasyToken', data.token);
+        setUser(data.user);
 
-            setName('');
-            setEmail('');
-            setPassword('');
-        } catch (error) {
-            setError(error.message);
-        }
+        setName('');
+        setEmail('');
+        setPassword('');
+    } catch (error) {
+        setError(error.message);
+    } finally {
+        setAuthLoading(false);
     }
-
+}
     // Logout
     function handleLogout() {
         localStorage.removeItem('spliteasyToken');
@@ -104,72 +111,87 @@ function App() {
         setGroups([]);
         setSelectedGroup(null);
         setExpenses([]);
+        setSettlementData(null);
         setError('');
     }
 
-    // Create group
     async function createGroup(e) {
-        e.preventDefault();
-        setError('');
+    e.preventDefault();
+    setError('');
 
-        const members = memberNames
-            .split(',')
-            .map(member => member.trim())
-            .filter(Boolean);
+    const members = memberNames
+        .split(',')
+        .map(member => member.trim())
+        .filter(Boolean);
 
-        if (!groupName.trim()) {
-            setError('Please enter a group name');
-            return;
-        }
-
-        if (members.length < 2 || members.length > 6) {
-            setError('A group must have 2 to 6 members');
-            return;
-        }
-
-        try {
-            const data = await apiRequest('/groups', {
-                method: 'POST',
-                body: JSON.stringify({
-                    name: groupName.trim(),
-                    members
-                })
-            });
-
-            setGroups(previousGroups => [
-                data.group,
-                ...previousGroups
-            ]);
-
-            setGroupName('');
-            setMemberNames('');
-            setError('');
-        } catch (error) {
-            setError(error.message);
-        }
+    if (!groupName.trim()) {
+        setError('Please enter a group name');
+        return;
     }
+
+    if (members.length < 2 || members.length > 6) {
+        setError('A group must have 2 to 6 members');
+        return;
+    }
+
+    setGroupLoading(true);
+
+    try {
+        const data = await apiRequest('/groups', {
+            method: 'POST',
+            body: JSON.stringify({
+                name: groupName.trim(),
+                members
+            })
+        });
+
+        setGroups(previousGroups => [
+            data.group,
+            ...previousGroups
+        ]);
+
+        setGroupName('');
+        setMemberNames('');
+        setError('');
+    } catch (error) {
+        setError(error.message);
+    } finally {
+        setGroupLoading(false);
+    }
+}
 
     // Open group and load expenses
-    async function openGroup(group) {
-        setError('');
+    // Open group and load expenses and settlements
+async function openGroup(group) {
+    setError('');
+    setSettlementLoading(true);
+    setSettlementData(null);
 
-        try {
-            const data = await apiRequest(
-                `/groups/${group._id}/expenses`
-            );
+    try {
+        const expensesData = await apiRequest(
+            `/groups/${group._id}/expenses`
+        );
 
-            setSelectedGroup(group);
-            setExpenses(data);
-            resetExpenseForm();
-        } catch (error) {
-            setError(error.message);
-        }
+        const settlementsData = await apiRequest(
+            `/groups/${group._id}/settlements`
+        );
+
+        setSelectedGroup(group);
+        setExpenses(expensesData);
+        setSettlementData(settlementsData);
+
+        resetExpenseForm();
+    } catch (error) {
+        setError(error.message);
+    } finally {
+        setSettlementLoading(false);
     }
-
+}
     // Return to groups dashboard
     function backToGroups() {
         setSelectedGroup(null);
         setExpenses([]);
+        setSettlementData(null);
         resetExpenseForm();
         setError('');
     }
@@ -208,59 +230,70 @@ function App() {
     }
 
     // Add or update expense
-    async function saveExpense(e) {
-        e.preventDefault();
-        setError('');
+async function saveExpense(e) {
+    e.preventDefault();
+    setError('');
 
-        if (
-            !description.trim() ||
-            !amount ||
-            Number(amount) <= 0 ||
-            !paidBy
-        ) {
-            setError('Please enter valid expense details');
-            return;
-        }
-
-        const expenseData = {
-            description: description.trim(),
-            amount: Number(amount),
-            paidBy
-        };
-
-        try {
-            const isEditing = editingExpenseId !== null;
-
-            const path = isEditing
-                ? `/groups/${selectedGroup._id}/expenses/${editingExpenseId}`
-                : `/groups/${selectedGroup._id}/expenses`;
-
-            const data = await apiRequest(path, {
-                method: isEditing ? 'PUT' : 'POST',
-                body: JSON.stringify(expenseData)
-            });
-
-            if (isEditing) {
-                setExpenses(previousExpenses =>
-                    previousExpenses.map(expense =>
-                        expense._id === editingExpenseId
-                            ? data.expense
-                            : expense
-                    )
-                );
-            } else {
-                setExpenses(previousExpenses => [
-                    data.expense,
-                    ...previousExpenses
-                ]);
-            }
-
-            resetExpenseForm();
-        } catch (error) {
-            setError(error.message);
-        }
+    if (
+        !description.trim() ||
+        !amount ||
+        Number(amount) <= 0 ||
+        !paidBy
+    ) {
+        setError('Please enter valid expense details');
+        return;
     }
 
+    const expenseData = {
+        description: description.trim(),
+        amount: Number(amount),
+        paidBy
+    };
+
+    setExpenseLoading(true);
+
+    try {
+        const isEditing = editingExpenseId !== null;
+
+        const path = isEditing
+            ? `/groups/${selectedGroup._id}/expenses/${editingExpenseId}`
+            : `/groups/${selectedGroup._id}/expenses`;
+
+        const data = await apiRequest(path, {
+            method: isEditing ? 'PUT' : 'POST',
+            body: JSON.stringify(expenseData)
+        });
+
+        if (isEditing) {
+            setExpenses(previousExpenses =>
+                previousExpenses.map(expense =>
+                    expense._id === editingExpenseId
+                        ? data.expense
+                        : expense
+                )
+            );
+        } else {
+            setExpenses(previousExpenses => [
+                data.expense,
+                ...previousExpenses
+            ]);
+        }
+
+        resetExpenseForm();
+
+        // Refresh settlement data from backend
+        const settlementsData = await apiRequest(
+            `/groups/${selectedGroup._id}/settlements`
+        );
+
+        setSettlementData(settlementsData);
+
+    } catch (error) {
+        setError(error.message);
+    } finally {
+        setExpenseLoading(false);
+    }
+}
     // Edit expense
     function editExpense(expense) {
         setDescription(expense.description);
@@ -295,91 +328,18 @@ function App() {
             if (editingExpenseId === id) {
                 resetExpenseForm();
             }
+                        // Refresh settlement data from backend
+            const settlementsData = await apiRequest(
+                `/groups/${selectedGroup._id}/settlements`
+            );
+
+            setSettlementData(settlementsData);
         } catch (error) {
             setError(error.message);
         }
     }
 
-    // Calculate total spending
-    const totalSpent = expenses.reduce(
-        (total, expense) =>
-            total + Number(expense.amount),
-        0
-    );
-
-    // Calculate equal share
-    const equalShare = selectedGroup
-        ? totalSpent / selectedGroup.members.length
-        : 0;
-
-    // Calculate individual balance
-    function getBalance(member) {
-        const paid = expenses
-            .filter(expense => expense.paidBy === member)
-            .reduce(
-                (total, expense) =>
-                    total + Number(expense.amount),
-                0
-            );
-
-        return paid - equalShare;
-    }
-
-    // Calculate settlement suggestions
-    function getSettlements() {
-        if (!selectedGroup) {
-            return [];
-        }
-
-        const debtors = selectedGroup.members
-            .map(member => ({
-                name: member,
-                amount: Math.round(-getBalance(member) * 100)
-            }))
-            .filter(person => person.amount > 0);
-
-        const creditors = selectedGroup.members
-            .map(member => ({
-                name: member,
-                amount: Math.round(getBalance(member) * 100)
-            }))
-            .filter(person => person.amount > 0);
-
-        const settlements = [];
-
-        let i = 0;
-        let j = 0;
-
-        while (
-            i < debtors.length &&
-            j < creditors.length
-        ) {
-            const settlementAmount = Math.min(
-                debtors[i].amount,
-                creditors[j].amount
-            );
-
-            settlements.push({
-                from: debtors[i].name,
-                to: creditors[j].name,
-                amount: settlementAmount / 100
-            });
-
-            debtors[i].amount -= settlementAmount;
-            creditors[j].amount -= settlementAmount;
-
-            if (debtors[i].amount === 0) {
-                i++;
-            }
-
-            if (creditors[j].amount === 0) {
-                j++;
-            }
-        }
-
-        return settlements;
-    }
-
+    
     // Loading screen
     if (loading) {
         return (
@@ -476,8 +436,13 @@ function App() {
                         <button
                             className="start-btn"
                             type="submit"
+                            disabled={authLoading}
                         >
-                            {isRegister ? 'Register' : 'Login'}
+                            {authLoading
+                                ? 'Please wait...'
+                                : isRegister
+                                    ? 'Register'
+                                    : 'Login'}
                         </button>
                     </form>
 
@@ -570,8 +535,9 @@ function App() {
                             <button
                                 className="start-btn"
                                 type="submit"
+                                disabled={groupLoading}
                             >
-                                Create Group
+                                {groupLoading ? 'Creating...' : 'Create Group'}
                             </button>
                         </form>
 
@@ -701,13 +667,16 @@ function App() {
                                     ))}
                                 </select>
 
-                                <button
+                               <button
                                     className="start-btn"
                                     type="submit"
+                                    disabled={expenseLoading}
                                 >
-                                    {editingExpenseId
-                                        ? 'Update Expense'
-                                        : 'Add Expense'}
+                                    {expenseLoading
+                                        ? 'Saving...'
+                                        : editingExpenseId
+                                            ? 'Update Expense'
+                                            : 'Add Expense'}
                                 </button>
 
                                 {editingExpenseId && (
@@ -783,84 +752,79 @@ function App() {
                                 </div>
                             )}
 
-                            {/* Expense summary */}
-                            <div className="summary-section">
-                                <h2>Expense Summary</h2>
+                           {/* Expense summary */}
+<div className="summary-section">
+    <h2>Expense Summary</h2>
 
-                                <div className="summary-cards">
-                                    <div className="summary-card">
-                                        <h3>Total Spending</h3>
-                                        <p>
-                                            ₹{totalSpent.toFixed(2)}
-                                        </p>
-                                    </div>
+    {settlementLoading ? (
+        <p>Loading settlements...</p>
+    ) : settlementData ? (
+        <>
+            <div className="summary-cards">
+                <div className="summary-card">
+                    <h3>Total Spending</h3>
+                    <p>
+                        ₹{settlementData.total.toFixed(2)}
+                    </p>
+                </div>
 
-                                    <div className="summary-card">
-                                        <h3>Equal Share</h3>
-                                        <p>
-                                            ₹{equalShare.toFixed(2)}
-                                        </p>
-                                    </div>
-                                </div>
+                <div className="summary-card">
+                    <h3>Equal Share</h3>
+                    <p>
+                        ₹{settlementData.share.toFixed(2)}
+                    </p>
+                </div>
+            </div>
 
-                                {/* Individual balances */}
-                                <h3>Individual Balances</h3>
+            {/* Individual balances */}
+            <h3>Individual Balances</h3>
 
-                                <div className="balance-list">
-                                    {selectedGroup.members.map(member => {
-                                        const balance = getBalance(member);
+            <div className="balance-list">
+                {settlementData.balances.map(person => (
+                    <div
+                        className="balance-item"
+                        key={person.name}
+                    >
+                        <strong>{person.name}</strong>
 
-                                        return (
-                                            <div
-                                                className="balance-item"
-                                                key={member}
-                                            >
-                                                <strong>{member}</strong>
+                        <span>
+                            {person.balance > 0
+                                ? `Should receive ₹${person.balance.toFixed(2)}`
+                                : person.balance < 0
+                                ? `Owes ₹${Math.abs(person.balance).toFixed(2)}`
+                                : 'Settled'}
+                        </span>
+                    </div>
+                ))}
+            </div>
 
-                                                <span>
-                                                    {balance > 0
-                                                        ? `Should receive ₹${balance.toFixed(2)}`
-                                                        : balance < 0
-                                                        ? `Owes ₹${Math.abs(balance).toFixed(2)}`
-                                                        : 'Settled'}
-                                                </span>
-                                            </div>
-                                        );
-                                    })}
-                                </div>
+            {/* Settlement suggestions */}
+            <div className="settlement-section">
+                <h3>Settle Up</h3>
 
-                                {/* Settlement suggestions */}
-                                <div className="settlement-section">
-                                    <h3>Settlement Suggestions</h3>
-
-                                    {getSettlements().length === 0 ? (
-                                        <p>Everyone is settled!</p>
-                                    ) : (
-                                        getSettlements().map(
-                                            (item, index) => (
-                                                <div
-                                                    className="settlement-item"
-                                                    key={index}
-                                                >
-                                                    <strong>
-                                                        {item.from}
-                                                    </strong>
-
-                                                    <span> pays </span>
-
-                                                    <strong>
-                                                        {item.to}
-                                                    </strong>
-
-                                                    <span>
-                                                        ₹{item.amount.toFixed(2)}
-                                                    </span>
-                                                </div>
-                                            )
-                                        )
-                                    )}
-                                </div>
-                            </div>
+                {settlementData.payments.length === 0 ? (
+                    <p>All settled!</p>
+                ) : (
+                    settlementData.payments.map((item, index) => (
+                        <div
+                            className="settlement-item"
+                            key={index}
+                        >
+                            <strong>{item.from}</strong>
+                            <span> pays </span>
+                            <strong>{item.to}</strong>
+                            <span>
+                                ₹{item.amount.toFixed(2)}
+                            </span>
+                        </div>
+                    ))
+                )}
+            </div>
+        </>
+    ) : (
+        <p>Settlement details are unavailable.</p>
+    )}
+</div> 
                         </section>
                     </>
                 )}
