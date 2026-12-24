@@ -4,7 +4,7 @@ const express = require("express");
 const Group = require("../models/Group");
 const Expense = require("../models/Expense");
 const authMiddleware = require("../middleware/auth");
-
+const calculateSettlements = require("../utils/settlements");
 const router = express.Router();
 
 // Check whether the logged-in user owns the group
@@ -361,6 +361,81 @@ router.delete("/:id/expenses/:expenseId", authMiddleware, async (req, res) => {
 
         res.status(500).json({
             message: "Failed to delete expense"
+        });
+    }
+});
+
+// GET: Calculate settlements for a group
+router.get("/:id/settlements", authMiddleware, async (req, res) => {
+    try {
+        // Check group ownership
+        const group = await findOwnedGroup(
+            req.params.id,
+            req.user.id
+        );
+
+        if (!group) {
+            return res.status(404).json({
+                message: "Group not found"
+            });
+        }
+
+        // Fetch group expenses
+        const expenses = await Expense.find({
+            group: group._id
+        });
+
+        // Calculate total expenses
+        const total = expenses.reduce((sum, expense) => {
+            return sum + expense.amount;
+        }, 0);
+
+        // Calculate equal share per member
+        const share = total / group.members.length;
+
+        // Calculate each member's balance
+        const balances = group.members.map(member => {
+            let paid = 0;
+
+            expenses.forEach(expense => {
+                if (expense.paidBy === member) {
+                    paid += expense.amount;
+                }
+            });
+
+            return {
+                name: member,
+                paid: Math.round(paid * 100) / 100,
+                share: Math.round(share * 100) / 100,
+                balance: Math.round((paid - share) * 100) / 100
+            };
+        });
+
+        // Calculate who pays whom
+        const payments = calculateSettlements(
+            group.members,
+            expenses
+        );
+
+        res.status(200).json({
+            groupName: group.name,
+            total: Math.round(total * 100) / 100,
+            share: Math.round(share * 100) / 100,
+            balances,
+            payments
+        });
+
+    } catch (error) {
+        if (error.name === "CastError") {
+            return res.status(404).json({
+                message: "Group not found"
+            });
+        }
+
+        console.error("Settlement error:", error);
+
+        res.status(500).json({
+            message: "Failed to calculate settlements"
         });
     }
 });

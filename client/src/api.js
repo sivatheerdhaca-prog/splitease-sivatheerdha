@@ -18,15 +18,25 @@ export async function apiRequest(path, options = {}) {
         headers.Authorization = `Bearer ${token}`;
     }
 
-    const response = await fetch(`${API_URL}${path}`, {
-        ...fetchOptions,
-        headers
-    });
+    let response;
+
+    try {
+        response = await fetch(`${API_URL}${path}`, {
+            ...fetchOptions,
+            headers
+        });
+    } catch {
+        throw new Error(
+            'Unable to connect to the server. Please check your internet connection or try again.'
+        );
+    }
 
     const data = await response.json().catch(() => ({}));
 
     if (!response.ok) {
-        throw new Error(data.message || 'Something went wrong');
+        throw new Error(
+            data.message || `Request failed (${response.status})`
+        );
     }
 
     return data;
