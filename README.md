@@ -1,4 +1,4 @@
-# SplitEasy 💜
+# SplitEasy 
 
 ### Share expenses, not headaches!
 
